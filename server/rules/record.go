@@ -97,6 +97,7 @@ func (g *Game) View(seat int) View {
 }
 func (g *Game) Events() []Event { return slices.Clone(g.events) }
 func (g *Game) Now() int64      { return g.s.Now }
+func (g *Game) Finished() bool  { return g.s.Phase == Over }
 func (g *Game) Steps() int      { return len(g.inputs) }
 func (g *Game) Tick(at int64) Command {
 	return Command{ID: fmt.Sprintf("clock-%d", at), At: at, Window: g.s.Window}
@@ -106,6 +107,7 @@ func (g *Game) Timeout() Command { return g.Tick(g.s.Deadline) }
 // Private archive: never use this as a seat projection. Rebuild from the
 // decision log and compare both the public event stream and final snapshot.
 type archive struct {
+	Key     []byte `json:",omitempty"`
 	Version string
 	Seed    uint64
 	Inputs  []Command
@@ -117,7 +119,7 @@ func (g *Game) Save() ([]byte, error) {
 	if err := g.Check(); err != nil {
 		return nil, err
 	}
-	return json.Marshal(archive{Version, g.seed, g.inputs, g.events, g.s})
+	return json.Marshal(archive{g.key, Version, g.seed, g.inputs, g.events, g.s})
 }
 
 type Frame struct {
@@ -145,7 +147,10 @@ func rebuild(data []byte, seat int, playback bool) (*Game, []Frame, error) {
 	if a.Version != Version {
 		return nil, nil, errors.New("unsupported archive version")
 	}
-	g := New(a.Seed)
+	if a.Key != nil && len(a.Key) != 32 {
+		return nil, nil, ErrInvalid
+	}
+	g := newGame(a.Seed, a.Key)
 	var out []Frame
 	cursor := 0
 	capture := func() {

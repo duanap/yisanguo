@@ -3,9 +3,11 @@
 package rules
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
-	"math/rand/v2"
+	prng "math/rand/v2"
 	"slices"
 )
 
@@ -70,6 +72,7 @@ type Event struct {
 	Detail       string
 }
 type Game struct {
+	key      []byte
 	seed     uint64
 	s        state
 	events   []Event
@@ -78,10 +81,28 @@ type Game struct {
 }
 
 func New(seed uint64) *Game {
-	g := &Game{seed: seed, receipts: make(map[string]int)}
+	return newGame(seed, nil)
+}
+
+// NewRoom uses a private system-generated key. Only the server may store it.
+func NewRoom() *Game {
+	key := make([]byte, 32)
+	rand.Read(key)
+	return newGame(0, key)
+}
+func (g *Game) random(stream uint64) *prng.Rand {
+	if g.key == nil {
+		return prng.New(prng.NewPCG(g.seed, stream))
+	}
+	key := [32]byte(g.key)
+	binary.LittleEndian.PutUint64(key[:], binary.LittleEndian.Uint64(key[:])^stream)
+	return prng.New(prng.NewChaCha8(key))
+}
+func newGame(seed uint64, key []byte) *Game {
+	g := &Game{key: key, seed: seed, receipts: make(map[string]int)}
 	roles := []string{Lord, Loyal, Rebel, Rebel, Spy}
 	avatars := []string{"松", "竹", "梅", "兰", "鹤", "鹿", "雁", "鲤", "山", "川"}
-	rng := rand.New(rand.NewPCG(seed, 0))
+	rng := g.random(0)
 	rng.Shuffle(5, func(i, j int) { roles[i], roles[j] = roles[j], roles[i] })
 	rng.Shuffle(10, func(i, j int) { avatars[i], avatars[j] = avatars[j], avatars[i] })
 	for i, r := range roles {
@@ -102,7 +123,7 @@ func New(seed uint64) *Game {
 }
 func (g *Game) shuffle(cards []int) {
 	g.s.Shuffle++
-	rng := rand.New(rand.NewPCG(g.seed, g.s.Shuffle))
+	rng := g.random(g.s.Shuffle)
 	rng.Shuffle(len(cards), func(i, j int) { cards[i], cards[j] = cards[j], cards[i] })
 }
 func (g *Game) emit(what string, seat, target int, detail string) {

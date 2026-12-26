@@ -4,3 +4,9 @@
 /t40
 /t40.exe
 /coverage.out
+
+/web/node_modules/
+/web/dist/
+/web/test-results/
+/room.exe
+/.env
