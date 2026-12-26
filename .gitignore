@@ -1,0 +1,6 @@
+# Private local training records and build output
+*.t40
+.t40-*
+/t40
+/t40.exe
+/coverage.out
