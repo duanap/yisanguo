@@ -43,6 +43,7 @@ type publicSeat struct {
 	Ready, Online bool
 }
 type snapshot struct {
+	Mode                                        string
 	Roster                                      int64
 	Code, Match, Name, Pass, Invite, Error, Ack string
 	Seat, Host                                  int
@@ -60,6 +61,7 @@ func (t *table) view(i int, now time.Time) snapshot {
 	}
 	d := &t.d
 	out := snapshot{Code: d.Code, Match: d.Match, Name: d.Seats[i].Name, Seat: i + 1, Host: d.Host}
+	out.Mode = d.Mode
 	for j, p := range d.Seats {
 		out.Players[j] = publicSeat{p.Name, p.Ready, t.peers[j] != nil}
 	}
@@ -283,7 +285,11 @@ func (t *table) handle(i int, c *peer, a action, now time.Time) {
 			}
 		}
 		if start {
-			t.g = rules.NewRoom()
+			if t.d.Mode == rules.Beacon {
+				t.g = rules.NewBeaconRoom()
+			} else {
+				t.g = rules.NewRoom()
+			}
 			t.revoke()
 			t.d.Host = 0
 		}
@@ -310,7 +316,7 @@ func (t *table) handle(i int, c *peer, a action, now time.Time) {
 			bad()
 			return
 		}
-		pick := t.g.View(0).Phase == rules.Pick
+		phase := t.g.View(0).Phase
 		_, err := t.g.Apply(rules.Command{ID: a.ID, Window: a.Window, Seat: i + 1, Choice: a.Choice, Slots: a.Slots, Target: a.Target, At: t.g.Now() + t.elapsed(now)})
 		if err != nil {
 			bad()
@@ -318,7 +324,7 @@ func (t *table) handle(i int, c *peer, a action, now time.Time) {
 		}
 		t.d.Seen[key] = string(payload)
 		if t.persist(true) {
-			if !pick || t.g.View(0).Phase != rules.Pick {
+			if (phase != rules.Pick && phase != rules.Contest) || phase != t.g.View(0).Phase {
 				for j, other := range t.peers {
 					if j != i && other != nil {
 						other.send(t.view(j, time.Now()))

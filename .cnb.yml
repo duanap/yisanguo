@@ -1,0 +1,22 @@
+# https://docs.cnb.cool/zh/build/trigger-rule.html
+# https://docs.cnb.cool/zh/build/grammar.html
+main:
+  pull_request:
+    - name: go-tests
+      docker:
+        image: golang:1.26-bookworm
+      env:
+        GOPROXY: https://goproxy.cn,https://proxy.golang.org,direct
+      stages:
+        - name: Go 静态检查
+          script: go vet ./...
+        - name: 规则与房间竞态测试
+          script: go test -race -count=1 ./...
+    - name: web-build
+      docker:
+        image: node:22-bookworm
+      stages:
+        - name: 锁定前端依赖
+          script: cd web && npx --yes pnpm@11.25.0 install --frozen-lockfile
+        - name: 类型检查与构建
+          script: cd web && npx --yes pnpm@11.25.0 run build

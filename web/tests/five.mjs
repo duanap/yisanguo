@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs'
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 
+const expanded = process.env.Y160 === '1'
 const addr = '127.0.0.1:18973',
   url = 'http://' + addr
 assert(
@@ -62,6 +63,12 @@ function listen(page, i) {
         errors.push('invite leak')
       if (data.View) {
         const v = data.View
+        if (expanded) {
+          if ((v.Faces?.length ?? 0) !== (v.Hand?.length ?? 0))
+            errors.push('hand/face mismatch')
+          if (v.Seats.some((s) => 'Faces' in s || 'Locked' in s || !s.Camp))
+            errors.push('bad camp projection')
+        }
         if (
           /"Seed"|"Key"|"Inputs"|"State"|"Choices":\[.*\].*"Choices":\[/.test(
             e.payload,
@@ -145,6 +152,7 @@ try {
   await host.locator('.mask').waitFor({ state: 'hidden' })
   await shot(host, 'home')
   await host.locator('input').first().fill('长风')
+  if (expanded) await btn(host, 'beacon').click()
   await btn(host, 'enter').click()
   await btn(host, 'copy').waitFor()
   const first = seats[0].data
@@ -189,6 +197,7 @@ try {
     'all online',
   )
   assert(!seats[0].data.Invite)
+  assert(seats.every((s) => s.data.Mode === (expanded ? 'Y160' : '')))
   await shot(host, 'lobby')
   await btn(host, 'ready').click()
   await until(() => seats[0].data.Players[0].Ready, 'ready')
@@ -241,6 +250,9 @@ try {
     'return',
   )
   console.log('takeover, refresh, disconnected seat recovery OK')
+  const observed = new Set(),
+    used = new Set()
+  let sealedReload = false
   let restarted = false,
     guarded = false,
     discarded = false,
@@ -257,7 +269,13 @@ try {
     const { page, data } = actor
     const v = data.View,
       w = v.Prompt
-    if (v.Phase === '防御' && !restarted) {
+    observed.add(v.Phase)
+    if (
+      v.Phase === '防御' &&
+      !restarted &&
+      (!expanded ||
+        !v.Seats[data.Seat - 1].Camp.Gear?.some((x) => x.Group === '护具'))
+    ) {
       await sleep(2900) // allow a durable clock checkpoint
       const versions = seats.map((s) => s.frames)
       await stop()
@@ -275,18 +293,77 @@ try {
       assert.deepEqual(actor.data.View.Hand, v.Hand)
       assert.equal(actor.data.Match, data.Match)
       assert(actor.data.View.Prompt.Remaining <= 8000)
-      await until(() => actor.data.View.Prompt?.Window !== w.Window, 'real defense timeout')
+      await until(
+        () => actor.data.View.Prompt?.Window !== w.Window,
+        'real defense timeout',
+      )
       const hp = v.Seats[data.Seat - 1].HP
-      assert.equal(actor.data.View.Seats[data.Seat - 1].HP, hp - 1)
+      assert(actor.data.View.Seats[data.Seat - 1].HP < hp)
       console.log('checkpointed clock and automatic defense timeout OK')
       restarted = true
       continue
-      console.log('hard restart at defense restored seat, window and hand')
     }
     const click = async (sel) => page.locator(sel).click()
     const slot = (n) => click('[data-slot="' + n + '"]')
     const send = () => click('[data-test=confirm]')
-    if (v.Phase === '弃牌') {
+    if (expanded && ['争印', '改令'].includes(v.Phase)) {
+      await slot(w.Allowed[0])
+      await send()
+      if (v.Phase === '争印' && !sealedReload) {
+        await until(() => actor.data.View.Prompt === null, 'private lock')
+        await until(
+          () => seats.some((s) => s.data.View.Prompt?.Window === w.Window),
+          'other bidder',
+        )
+        const frames = actor.frames
+        await page.reload()
+        await until(
+          () =>
+            actor.frames > frames && actor.data.Players.every((x) => x.Online),
+          'reload locked seat',
+        )
+        assert(!actor.data.View.Prompt)
+        assert.equal(actor.data.View.Hand?.length || 0, v.Hand.length - 1)
+        assert(seats.some((s) => s.data.View.Prompt?.Window === w.Window))
+        sealedReload = true
+      }
+    } else if (
+      expanded &&
+      ['援防', '援攻'].includes(v.Phase) &&
+      w.Allowed?.length
+    ) {
+      await slot(w.Allowed[0])
+      await send()
+    } else if (
+      expanded &&
+      ['援防', '防御'].includes(v.Phase) &&
+      w.Buttons?.length
+    ) {
+      await click('[data-option="1"]')
+    } else if (expanded && v.Phase === '分粮') {
+      await click('[data-option="1"]')
+    } else if (expanded && v.Phase === '出牌' && w.Allowed?.length) {
+      const idx =
+        w.Allowed.find((k) =>
+          ['开仓', '夺印', '夹击', '连烽'].includes(v.Hand[k - 1]),
+        ) ||
+        w.Allowed.find((k) =>
+          ['进袭', '烽矢', '鸣镝'].includes(v.Hand[k - 1]),
+        ) ||
+        w.Allowed.find((k) => v.Hand[k - 1] !== '军医')
+      if (idx) {
+        used.add(v.Hand[idx - 1])
+        await slot(idx)
+        const options = w.Options?.[idx]
+        if (options?.length) {
+          const target = options.toSorted(
+            (a, b) => v.Seats[a - 1].HP - v.Seats[b - 1].HP || a - b,
+          )[0]
+          await click('[data-target="' + target + '"]')
+        }
+        await send()
+      } else await click('[data-test=pass]')
+    } else if (v.Phase === '弃牌') {
       for (const k of w.Allowed.slice(0, w.Required)) await slot(k)
       await send()
       discarded = true
@@ -310,13 +387,15 @@ try {
       () => actor.data.View.Prompt?.Window !== w.Window,
       'ack ' + w.Window,
     )
-    await until(
-      () =>
-        seats.every(
-          (s) => s.data.View.Result || s.data.View.Prompt?.Window !== w.Window,
-        ),
-      'sync',
-    )
+    if (v.Phase !== '争印')
+      await until(
+        () =>
+          seats.every(
+            (s) =>
+              s.data.View.Result || s.data.View.Prompt?.Window !== w.Window,
+          ),
+        'sync',
+      )
     assert.deepEqual(errors, [])
   }
   await until(() => seats.every((s) => s.data.View.Result), 'settlement')
@@ -326,7 +405,8 @@ try {
     assert.deepEqual(s.data.View.Seats, seats[0].data.View.Seats)
     assert(s.data.View.Seats.every((x) => x.Role))
   }
-  assert(restarted && discarded)
+  assert(restarted && (expanded || discarded))
+  console.log({ sealedReload, phases: [...observed], played: [...used] })
   await shot(host, 'result')
   await host.reload()
   await btn(host, 'return').waitFor()

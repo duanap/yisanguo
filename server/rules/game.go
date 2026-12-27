@@ -52,7 +52,8 @@ type player struct {
 	Hand         []int // oldest first, never sorted by client preference
 }
 type state struct {
-	Seats                                        [6]player // index 0 is not a seat
+	Field                                        *battlefield `json:",omitempty"`
+	Seats                                        [6]player    // index 0 is not a seat
 	Deck, Discard                                []int
 	Shuffle                                      uint64
 	Phase, Result                                string
@@ -90,6 +91,11 @@ func NewRoom() *Game {
 	rand.Read(key)
 	return newGame(0, key)
 }
+func NewBeaconRoom() *Game {
+	key := make([]byte, 32)
+	rand.Read(key)
+	return build(0, key, true)
+}
 func (g *Game) random(stream uint64) *prng.Rand {
 	if g.key == nil {
 		return prng.New(prng.NewPCG(g.seed, stream))
@@ -99,6 +105,9 @@ func (g *Game) random(stream uint64) *prng.Rand {
 	return prng.New(prng.NewChaCha8(key))
 }
 func newGame(seed uint64, key []byte) *Game {
+	return build(seed, key, false)
+}
+func build(seed uint64, key []byte, expanded bool) *Game {
 	g := &Game{key: key, seed: seed, receipts: make(map[string]int)}
 	roles := []string{Lord, Loyal, Rebel, Rebel, Spy}
 	avatars := []string{"松", "竹", "梅", "兰", "鹤", "鹿", "雁", "鲤", "山", "川"}
@@ -113,7 +122,12 @@ func newGame(seed uint64, key []byte) *Game {
 		}
 		g.s.Seats[i+1] = player{Role: r, HP: n, Max: n, Choices: [2]string{avatars[2*i], avatars[2*i+1]}}
 	}
-	for i := 1; i <= 40; i++ {
+	size := 40
+	if expanded {
+		size = 160
+		g.s.Field = &battlefield{}
+	}
+	for i := 1; i <= size; i++ {
 		g.s.Deck = append(g.s.Deck, i)
 	}
 	g.shuffle(g.s.Deck)
@@ -145,6 +159,17 @@ func (g *Game) finish(result, why string) {
 	g.emit("终局", 0, 0, result+" / "+why)
 }
 func (g *Game) draw(seat, n int) bool {
+	if !g.ensure(n) {
+		return false
+	}
+	s := &g.s
+	p := &s.Seats[seat]
+	p.Hand = append(p.Hand, s.Deck[:n]...)
+	s.Deck = s.Deck[n:]
+	g.emit("摸牌", seat, 0, fmt.Sprint(n))
+	return true
+}
+func (g *Game) ensure(n int) bool {
 	s := &g.s
 	if len(s.Deck)+len(s.Discard) < n {
 		g.finish(Draw, "两堆不足")
@@ -156,10 +181,6 @@ func (g *Game) draw(seat, n int) bool {
 		s.Discard = nil
 		g.emit("洗牌", 0, 0, "")
 	}
-	p := &s.Seats[seat]
-	p.Hand = append(p.Hand, s.Deck[:n]...)
-	s.Deck = s.Deck[n:]
-	g.emit("摸牌", seat, 0, fmt.Sprint(n))
 	return true
 }
 func (g *Game) next(i, dir int) int {
@@ -187,6 +208,10 @@ func (g *Game) startTurn() {
 	s.Attacked = false
 	s.Budget = 45000
 	g.emit("准备", s.Current, 0, fmt.Sprint(s.Turn))
+	if s.Field != nil {
+		g.campStart()
+		return
+	}
 	g.emit("判定", s.Current, 0, "无")
 	if g.draw(s.Current, 2) {
 		g.resumePlay()
@@ -214,7 +239,7 @@ func (g *Game) discard(i int, cards []int) {
 	for _, id := range slices.Clone(cards) {
 		g.remove(i, id)
 		g.s.Discard = append(g.s.Discard, id)
-		g.emit("弃牌", i, 0, Kind(id))
+		g.emit("弃牌", i, 0, g.name(id))
 	}
 }
 func (g *Game) resolve() {
@@ -226,6 +251,11 @@ func (g *Game) resolve() {
 	g.resumePlay()
 }
 func (g *Game) death() {
+	if g.eliminate(g.s.Current) {
+		g.resolve()
+	}
+}
+func (g *Game) eliminate(source int) bool {
 	s := &g.s
 	victim := &s.Seats[s.Victim]
 	victim.Dead = true
@@ -246,32 +276,45 @@ func (g *Game) death() {
 		} else {
 			g.finish(RebelWin, "主公阵亡")
 		}
-		return
+		return false
 	}
 	if enemy == 0 {
 		g.finish(CourtWin, "敌对身份清除")
-		return
+		return false
 	}
 	g.discard(s.Victim, victim.Hand)
-	killer := &s.Seats[s.Current]
+	if s.Field != nil {
+		g.clearCamp(s.Victim)
+	}
+	killer := &s.Seats[source]
+	if source == 0 || killer.Dead {
+		return true
+	}
 	if victim.Role == Rebel {
-		if !g.draw(s.Current, 3) {
-			return
+		if !g.draw(source, 3) {
+			return false
 		}
 	} else if victim.Role == Loyal && killer.Role == Lord {
-		g.discard(s.Current, killer.Hand)
+		g.discard(source, killer.Hand)
+		if s.Field != nil {
+			g.clearGear(source)
+		}
 	}
-	g.resolve()
+	return true
 }
 
 // Check validates the material ledger at every committed decision boundary.
 // A terminal game can still contain a card in resolution.
 func (g *Game) Check() error {
 	s := &g.s
-	var count [41]int
+	size := 40
+	if s.Field != nil {
+		size = 160
+	}
+	count := make([]int, size+1)
 	check := func(ids []int) error {
 		for _, id := range ids {
-			if Kind(id) == "" || count[id] != 0 {
+			if id < 1 || id > size || count[id] != 0 {
 				return errors.New("invalid or duplicate card")
 			}
 			count[id]++
@@ -280,6 +323,11 @@ func (g *Game) Check() error {
 	}
 	for _, ids := range [][]int{s.Deck, s.Discard} {
 		if err := check(ids); err != nil {
+			return err
+		}
+	}
+	if s.Field != nil {
+		if err := s.Field.check(check); err != nil {
 			return err
 		}
 	}
@@ -304,7 +352,7 @@ func (g *Game) Check() error {
 	if s.Phase != Over && (s.Deadline <= s.Now || s.Seats[s.Actor].Dead) {
 		return errors.New("invalid wait")
 	}
-	if s.Phase != Over && (s.Pending != 0) != (s.Phase == Defend || s.Phase == Rescue) {
+	if s.Field == nil && s.Phase != Over && (s.Pending != 0) != (s.Phase == Defend || s.Phase == Rescue) {
 		return errors.New("invalid pending attack")
 	}
 	return nil

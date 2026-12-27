@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
+	"github.com/duanap/yisanguo/server/rules"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -115,8 +116,10 @@ func session(r *http.Request) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Value)))
 }
 
-type request struct{ Name, Code, Pass, Invite string }
+type request struct{ Name, Code, Pass, Invite, Mode string }
 type response struct{ Name, Code, Ticket string }
+
+func validMode(mode string) bool { return mode == "" || mode == rules.Beacon }
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	var req request
@@ -125,6 +128,10 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op := r.PathValue("op")
+	if op == "create" && !validMode(req.Mode) {
+		http.Error(w, "不支持的牌组", 400)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	id := session(r)
@@ -185,6 +192,7 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		}
 		t := &table{d: record{Match: token(), Code: code, Host: 1, Created: now.UnixMilli(), Seen: map[string]string{}}, store: postgres{s.db}}
 		t.d.Seats[0] = member{ID: id, Name: name, Until: now.Add(time.Minute).UnixMilli()}
+		t.d.Mode = req.Mode
 		t.rotate(now)
 		if !t.persist(false) {
 			http.Error(w, "创建失败", 503)
