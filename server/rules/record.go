@@ -9,11 +9,14 @@ import (
 )
 
 type SeatView struct {
+	Camp           *CampView `json:",omitempty"`
 	Role, Avatar   string
 	HP, Max, Count int
 	Dead           bool
 }
 type Prompt struct {
+	Options   map[int][]int `json:",omitempty"`
+	Buttons   []string      `json:",omitempty"`
 	Window    int
 	Remaining int64
 	Choices   []string
@@ -22,6 +25,9 @@ type Prompt struct {
 	Required  int
 }
 type View struct {
+	Faces                                []Face `json:",omitempty"`
+	Pool                                 []Face `json:",omitempty"`
+	Focus                                string `json:",omitempty"`
 	Seats                                [5]SeatView
 	Phase, Result                        string
 	Reason                               string
@@ -36,12 +42,15 @@ func (g *Game) View(seat int) View {
 	s := &g.s
 	v := View{Phase: s.Phase, Result: s.Result, Turn: s.Turn, Current: s.Current, Victim: s.Victim, Deck: len(s.Deck), Discard: len(s.Discard)}
 	for _, id := range s.Discard {
-		v.Discarded = append(v.Discarded, Kind(id))
+		v.Discarded = append(v.Discarded, g.name(id))
 	}
 	if s.Phase == Over {
 		v.Reason = g.events[len(g.events)-1].Detail
 	} else if seat == s.Current && s.Phase != Drop {
 		v.ActiveRemaining = s.Budget
+	}
+	if s.Field != nil {
+		g.campView(&v)
 	}
 	for i := 1; i <= 5; i++ {
 		p := s.Seats[i]
@@ -55,12 +64,18 @@ func (g *Game) View(seat int) View {
 			q.HP = p.HP
 			q.Max = p.Max
 			q.Count = len(p.Hand)
+			if s.Field != nil && s.Field.Locked[i] != 0 && i != seat {
+				q.Count++
+			}
 		}
 		if i != seat || p.Dead {
 			continue
 		}
 		for _, id := range p.Hand {
-			v.Hand = append(v.Hand, Kind(id))
+			v.Hand = append(v.Hand, g.name(id))
+			if s.Field != nil {
+				v.Faces = append(v.Faces, face(id))
+			}
 		}
 		w := &Prompt{Window: s.Window, Remaining: s.Deadline - s.Now}
 		if s.Phase == Pick {
@@ -71,6 +86,10 @@ func (g *Game) View(seat int) View {
 			w.Choices = slices.Clone(p.Choices[:])
 			w.Required = 1
 			v.Prompt = w
+			continue
+		}
+		if s.Field != nil {
+			g.campPrompt(&v, w, i)
 			continue
 		}
 		if s.Actor != i {
@@ -119,7 +138,11 @@ func (g *Game) Save() ([]byte, error) {
 	if err := g.Check(); err != nil {
 		return nil, err
 	}
-	return json.Marshal(archive{g.key, Version, g.seed, g.inputs, g.events, g.s})
+	version := Version
+	if g.s.Field != nil {
+		version = beaconVersion
+	}
+	return json.Marshal(archive{g.key, version, g.seed, g.inputs, g.events, g.s})
 }
 
 type Frame struct {
@@ -144,13 +167,13 @@ func rebuild(data []byte, seat int, playback bool) (*Game, []Frame, error) {
 	if err := json.Unmarshal(data, &a); err != nil {
 		return nil, nil, err
 	}
-	if a.Version != Version {
+	if a.Version != Version && a.Version != beaconVersion {
 		return nil, nil, errors.New("unsupported archive version")
 	}
 	if a.Key != nil && len(a.Key) != 32 {
 		return nil, nil, ErrInvalid
 	}
-	g := newGame(a.Seed, a.Key)
+	g := build(a.Seed, a.Key, a.Version == beaconVersion)
 	var out []Frame
 	cursor := 0
 	capture := func() {

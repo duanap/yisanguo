@@ -843,3 +843,81 @@ aside p {
     text-overflow: ellipsis;
   }
 }
+.packs {
+  display: flex;
+  gap: 4px;
+  background: #ece5d3;
+  border-radius: 8px;
+  padding: 4px;
+  margin-top: 14px;
+}
+.packs button {
+  width: 50%;
+  padding: 8px;
+}
+.packs .picked {
+  background: #214b43;
+  color: #fff5de;
+}
+.camp {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #f5c66a !important;
+}
+.hint {
+  font-size: 13px;
+  color: #ffeac7;
+}
+.suit {
+  font: 700 17px Georgia;
+  color: #173835;
+}
+.suit.red {
+  color: #ad3017;
+}
+.beacon .controls.choices {
+  width: 94%;
+  justify-content: center;
+  gap: 6px;
+  overflow: auto;
+}
+.choices button {
+  padding: 9px;
+}
+.beacon .center h2 {
+  margin: 3px 0;
+}
+@media (max-height: 620px) {
+  .beacon .center {
+    top: 39%;
+  }
+  .beacon .center h2 {
+    font-size: 15px;
+  }
+  .hint {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .choices button {
+    padding: 6px;
+    font-size: 12px;
+  }
+  .suit {
+    font-size: 13px;
+  }
+  .beacon .card {
+    min-width: 65px;
+  }
+  .beacon .other small {
+    margin: 0;
+    line-height: 1.18;
+  }
+  .beacon .other .portrait {
+    display: none;
+  }
+  .beacon .controls.choices {
+    justify-content: safe center;
+  }
+}

@@ -26,6 +26,21 @@ import {
 import { useRoom } from './room'
 import Landscape from './Landscape.vue'
 const client = useRoom()
+const expanded = ref(false)
+const rank = (n: number) =>
+  (({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' }) as Record<number, string>)[n] || n
+function field(i: number) {
+  const camp = v.value?.Seats[i]?.Camp
+  if (!camp) return ''
+  return [
+    '令' + camp.Orders,
+    camp.Linked ? '连营' : '',
+    ...(camp.Gear || []).map((x) => x.Name),
+    ...(camp.Delayed || []).map((x) => '待' + x.Name),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
 const hash = new URLSearchParams(location.hash.slice(1))
 const code = ref(hash.get('room') || ''),
   invite = ref(hash.get('invite') || ''),
@@ -69,11 +84,16 @@ const hints: Record<string, string> = {
   军医: '回复 1',
   整备: '摸 2 张',
 }
-const attack = computed(
-  () =>
-    v.value?.Phase === '出牌' &&
-    v.value.Hand?.[selected.value[0] - 1] === '进袭',
-)
+const targets = computed(() => {
+  const slot = selected.value[0]
+  if (!slot) return []
+  if (s.value?.Mode === 'Y160') return p.value?.Options?.[slot] || []
+  return v.value?.Phase === '出牌' && v.value.Hand?.[slot - 1] === '进袭'
+    ? p.value?.Targets || []
+    : []
+})
+const attack = computed(() => targets.value.length > 0)
+const info = computed(() => v.value?.Faces?.[selected.value[0] - 1]?.Hint)
 const canConfirm = computed(
   () =>
     selected.value.length === (p.value?.Required || 1) &&
@@ -89,13 +109,18 @@ const title = computed(() => {
         : '等待' + v.value.Phase
   if (attack.value)
     return target.value
-      ? '进袭 · ' + s.value!.Players[target.value - 1].Name
-      : '选择一名相邻目标'
+      ? '目标 · ' + s.value!.Players[target.value - 1].Name
+      : '选择高亮目标'
   return (
     {
       出牌: '轮到你出牌',
+      争印: '暗扣一张手牌',
+      改令: '可耗 1 令以手牌改判',
+      援防: '为 ' + v.value.Victim + ' 号援防',
+      援攻: '援攻 ' + v.value.Victim + ' 号',
+      分粮: '选一张公共牌或用拒征',
       弃牌: '请弃 ' + p.value.Required + ' 张牌',
-      防御: '受到进袭 · 可用守势',
+      防御: '受到进攻 · 选择响应',
       求救:
         '救援 ' + s.value!.Players[v.value.Victim - 1]?.Name + ' · 可用军医',
     } as Record<string, string>
@@ -106,6 +131,11 @@ const help = computed(
     (
       ({
         出牌: '超时结束出牌',
+        争印: '超时扣最早手牌',
+        改令: '超时保留原判',
+        分粮: '超时取第一张',
+        援防: '超时放弃',
+        援攻: '超时放弃',
         防御: '超时放弃防御',
         求救: '超时转下一席',
         弃牌: '超时弃最早获得的牌',
@@ -141,6 +171,7 @@ async function enter(mode: 'join' | 'create') {
     if (!client.name || client.room) return
   }
   await client.open(mode, {
+    Mode: expanded.value ? 'Y160' : '',
     Code: code.value,
     Pass: pass.value,
     Invite: invite.value,
@@ -193,7 +224,9 @@ onMounted(() => client.open())
     <Landscape v-if="!v" />
     <header>
       <div class="logo"><b>弈</b> 弈三国 <small>YI SAN GUO</small></div>
-      <div v-if="s" class="roomno">房间 {{ s.Code }}　·　T40</div>
+      <div v-if="s" class="roomno">
+        房间 {{ s.Code }}　·　{{ s.Mode === 'Y160' ? '烽营 160' : 'T40' }}
+      </div>
       <span v-else class="pill">五人身份局　/　演练</span>
       <button v-if="v" class="ghost" @click="log = !log">
         <ScrollText />战报
@@ -217,6 +250,22 @@ onMounted(() => client.open())
             autocomplete="nickname"
             required
         /></label>
+        <div v-if="!joining" class="packs">
+          <button
+            type="button"
+            :class="{ picked: !expanded }"
+            @click="expanded = false"
+          >
+            演练 · 40</button
+          ><button
+            type="button"
+            data-test="beacon"
+            :class="{ picked: expanded }"
+            @click="expanded = true"
+          >
+            烽营 · 160
+          </button>
+        </div>
         <div v-if="joining">
           <p v-if="invite">已收到房间 {{ code }} 的邀请</p>
           <template v-else
@@ -245,14 +294,18 @@ onMounted(() => client.open())
             joining ? '确认加入' : '创建好友房'
           }}
         </button>
-        <button
-          type="button"
-          class="wide outline"
-          @click="switchMode"
-        >
+        <button type="button" class="wide outline" @click="switchMode">
           {{ joining ? '返回创建' : '输入房间号加入' }}
         </button>
-        <div class="fine">五人满席开局　·　40 张训练牌</div>
+        <div class="fine">
+          五人满席开局　·　{{
+            joining
+              ? '跟随房主牌组'
+              : expanded
+                ? '43 种牌 · 连营与军令'
+                : '40 张训练牌'
+          }}
+        </div>
       </form>
     </section>
     <section v-else-if="!v" class="paper lobby">
@@ -366,7 +419,7 @@ onMounted(() => client.open())
         返回大厅
       </button>
     </section>
-    <section v-else class="table">
+    <section v-else class="table" :class="{ beacon: s.Mode === 'Y160' }">
       <div class="felt"></div>
       <button
         v-for="(i, j) in seats"
@@ -381,7 +434,7 @@ onMounted(() => client.open())
             chosen: target === i + 1,
           },
         ]"
-        :disabled="!attack || !p?.Targets?.includes(i + 1)"
+        :disabled="!attack || !targets.includes(i + 1)"
         @click="target = i + 1"
       >
         <span class="portrait">{{ v.Seats[i].Avatar }}</span>
@@ -397,6 +450,9 @@ onMounted(() => client.open())
               ? '阵亡'
               : '♥ ' + v.Seats[i].HP + '　手牌 ' + v.Seats[i].Count
           }}</small>
+          <small v-if="v.Seats[i].Camp" class="camp" :title="field(i)">{{
+            field(i)
+          }}</small>
         </div>
       </button>
       <div class="center">
@@ -405,6 +461,12 @@ onMounted(() => client.open())
           {{ v.Discard }}</small
         >
         <h2>{{ title }}</h2>
+        <div v-if="v.Pool?.length && !p" class="hint">
+          {{ v.Pool.map((f) => f.Name + f.Suit + rank(f.Rank)).join(' · ') }}
+        </div>
+        <div class="hint" v-else-if="info || v.Focus">
+          {{ v.Phase === '改令' ? v.Focus : info || v.Focus }}
+        </div>
         <span v-if="p">{{ help }} · {{ secs }} 秒</span
         ><span v-else
           >{{ v.Current }} 号回合 · {{ v.Phase }} · {{ secs }} 秒</span
@@ -414,9 +476,19 @@ onMounted(() => client.open())
           {{ s.Events.at(-1)?.Detail }}
         </div>
       </div>
-      <div class="controls" v-if="p">
+      <div class="controls" v-if="p" :class="{ choices: p.Buttons?.length }">
         <button
-          v-if="v.Phase !== '弃牌'"
+          v-for="(choice, i) in p.Buttons"
+          :key="i"
+          class="ghost"
+          :data-option="i + 1"
+          :disabled="client.pending"
+          @click="client.act({ Choice: i + 1 })"
+        >
+          {{ choice }}
+        </button>
+        <button
+          v-if="!['弃牌', '争印', '分粮'].includes(v.Phase)"
           class="ghost"
           data-test="pass"
           :disabled="client.pending"
@@ -425,6 +497,7 @@ onMounted(() => client.open())
           {{ v.Phase === '出牌' ? '结束出牌' : '放弃' }}
         </button>
         <button
+          v-if="v.Phase !== '分粮' || p.Allowed?.length"
           data-test="confirm"
           :disabled="!canConfirm || client.pending"
           class="primary"
@@ -448,6 +521,7 @@ onMounted(() => client.open())
               >{{ me.Role }} ·
               {{ me.Dead ? '阵亡' : '♥ ' + me.HP + '/' + me.Max }}</small
             >
+            <small v-if="me.Camp" class="camp">{{ field(mine) }}</small>
           </div>
         </div>
         <div class="hand">
@@ -455,12 +529,19 @@ onMounted(() => client.open())
             v-for="(card, i) in v.Hand"
             :key="i"
             :data-slot="i + 1"
+            :title="v.Faces?.[i]?.Hint"
             :class="['card', { raised: selected.includes(i + 1) }]"
             :disabled="!p?.Allowed?.includes(i + 1) || client.pending"
             @click="select(i + 1)"
           >
-            <component :is="icons[card]" /><strong>{{ card }}</strong
-            ><small>{{ hints[card] }}</small>
+            <span
+              v-if="v.Faces"
+              class="suit"
+              :class="{ red: ['♥', '♦'].includes(v.Faces[i].Suit) }"
+              >{{ v.Faces[i].Suit }}{{ rank(v.Faces[i].Rank) }}</span
+            >
+            <component v-else :is="icons[card]" /><strong>{{ card }}</strong
+            ><small>{{ v.Faces?.[i]?.Group || hints[card] }}</small>
           </button>
           <span v-if="!v.Hand?.length">暂无手牌</span>
         </div>
@@ -470,6 +551,20 @@ onMounted(() => client.open())
       <button class="text" @click="log = false"><X />关闭</button>
       <h3>{{ me.Role }} · 对局目标</h3>
       <p>{{ goals[me.Role] }}</p>
+      <template v-if="me.Camp"
+        ><h3>营地</h3>
+        <p>
+          军令上限 3。营令判定时可耗 1
+          令用手牌替判，每席一次。满令直接受伤时可自动耗尽军令夺走对方兵器。火雷伤害可在连营者间传导。
+        </p>
+        <p v-for="(x, i) in v.Seats" :key="i">
+          {{ i + 1 }} 号 · {{ field(i) }}
+        </p>
+        <h3>本人手牌</h3>
+        <p v-for="(f, i) in v.Faces" :key="i">
+          {{ f.Suit }}{{ rank(f.Rank) }} {{ f.Name }} · {{ f.Hint }}
+        </p></template
+      >
       <h3>最近战报</h3>
       <p v-for="item in s.Events" :key="item.Seq">
         {{ item.Seat || '系统' }} {{ item.What }}

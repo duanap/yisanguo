@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	"github.com/duanap/yisanguo/server/rules"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -83,7 +84,8 @@ func TestPostgresHTTP(t *testing.T) {
 		t.Fatal("readable session cookie")
 	}
 	_, guest := post("guest", `{"Name":"乙"}`, nil, 200)
-	info, _ := post("create", "{}", host, 200)
+	post("create", `{"Mode":"unknown"}`, host, 400)
+	info, _ := post("create", `{"Mode":"Y160"}`, host, 200)
 	same, _ := post("create", "{}", host, 200)
 	if same.Code != info.Code {
 		t.Fatal("duplicate room")
@@ -116,7 +118,7 @@ func TestPostgresHTTP(t *testing.T) {
 	dial(token1.Ticket, host, false)
 	other, _ := post("ticket", "{}", host, 200)
 	dial(other.Ticket, guest, false)
-	if len(view.Pass) != 6 || view.Invite == "" {
+	if len(view.Pass) != 6 || view.Invite == "" || view.Mode != "Y160" {
 		t.Fatal("missing invitation")
 	}
 	join, _ := json.Marshal(request{Code: view.Code, Invite: view.Invite})
@@ -142,6 +144,23 @@ func TestPostgresHTTP(t *testing.T) {
 	// A conflicting revision must not insert a result. Repeating an archive
 	// update must not produce another result for the same match.
 	store := postgres{s.db}
+	archive, err := rules.NewBeaconRoom().Save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"", rules.Beacon} {
+		if err = store.commit(record{Code: "mode" + mode, Mode: mode, Match: token(), Rev: 1, State: archive}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reloaded, err := Open(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reloaded.Close()
+	if !reloaded.rooms["mode"].failed || reloaded.rooms["mode"+rules.Beacon].failed {
+		t.Fatal("archive mode guard")
+	}
 	d := record{Code: "test", Match: token(), Rev: 1}
 	if err = store.commit(d, ""); err != nil {
 		t.Fatal(err)

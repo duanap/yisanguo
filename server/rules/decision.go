@@ -53,6 +53,9 @@ func (g *Game) Apply(c Command) (int, error) {
 	// Work on separate card buffers. Invalid transitions never reach the log.
 	next := *g
 	ns := &next.s
+	if s.Field != nil {
+		ns.Field = s.Field.clone()
+	}
 	ns.Deck = slices.Clone(s.Deck)
 	ns.Discard = slices.Clone(s.Discard)
 	for i := 1; i <= 5; i++ {
@@ -90,6 +93,9 @@ func (g *Game) valid(c Command) bool {
 	p := s.Seats[c.Seat]
 	if s.Phase == Pick {
 		return p.Avatar == "" && (c.Choice == 1 || c.Choice == 2) && len(c.Slots) == 0 && c.Target == 0
+	}
+	if s.Field != nil {
+		return g.campValid(c)
 	}
 	if c.Seat != s.Actor || c.Choice != 0 || len(c.Slots) > len(p.Hand) {
 		return false
@@ -134,6 +140,9 @@ func (g *Game) expire() {
 		}
 		return
 	}
+	if s.Field != nil && g.campTimeout() {
+		return
+	}
 	c := Command{Seat: s.Actor}
 	if s.Phase == Drop {
 		p := s.Seats[s.Actor]
@@ -163,6 +172,10 @@ func (g *Game) act(c Command) {
 		}
 		g.discard(c.Seat, ids)
 		g.endTurn()
+		return
+	}
+	if s.Field != nil {
+		g.campAct(c)
 		return
 	}
 	if len(c.Slots) == 0 {

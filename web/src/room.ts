@@ -2,7 +2,20 @@ import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 
 type Player = { Name: string; Online: boolean; Ready: boolean }
+type Face = {
+  Name: string
+  Suit: string
+  Rank: number
+  Hint: string
+  Group: string
+}
 type Seat = {
+  Camp?: {
+    Orders: number
+    Linked: boolean
+    Gear: Face[] | null
+    Delayed: Face[] | null
+  }
   Role: string
   Avatar: string
   HP: number
@@ -11,6 +24,8 @@ type Seat = {
   Count: number
 }
 type Prompt = {
+  Options?: Record<number, number[]>
+  Buttons?: string[]
   Window: number
   Remaining: number
   Choices: string[] | null
@@ -19,6 +34,9 @@ type Prompt = {
   Required: number
 }
 type View = {
+  Faces?: Face[]
+  Pool?: Face[]
+  Focus?: string
   Phase: string
   Current: number
   Victim: number
@@ -39,6 +57,7 @@ type Event = {
   Detail: string
 }
 type Snapshot = {
+  Mode: string
   Roster: number
   Name: string
   Seat: number

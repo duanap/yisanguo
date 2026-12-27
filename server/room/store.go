@@ -28,6 +28,7 @@ type member struct {
 	Until       int64
 }
 type record struct {
+	Mode                      string
 	Code, Match, Pass, Invite string
 	Created, Expires, Rev     int64
 	Roster                    int64
@@ -120,7 +121,7 @@ func (s *Server) load(ctx context.Context) error {
 		t := &table{d: d, store: postgres{s.db}, base: time.Now()}
 		if len(d.State) > 0 {
 			t.g, err = rules.Restore(d.State)
-			if err != nil {
+			if err != nil || !validMode(d.Mode) || t.g.IsBeacon() != (d.Mode == rules.Beacon) {
 				t.failed = true
 			}
 		} else {
