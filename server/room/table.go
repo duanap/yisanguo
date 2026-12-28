@@ -32,6 +32,7 @@ type table struct {
 	failed bool
 }
 type action struct {
+	Skill                  int `json:",omitempty"`
 	Type, Match, ID        string
 	Roster                 int64
 	Ready                  bool
@@ -285,7 +286,9 @@ func (t *table) handle(i int, c *peer, a action, now time.Time) {
 			}
 		}
 		if start {
-			if t.d.Mode == rules.Beacon {
+			if t.d.Mode == rules.Legends {
+				t.g = rules.NewLegendsRoom()
+			} else if t.d.Mode == rules.Beacon {
 				t.g = rules.NewBeaconRoom()
 			} else {
 				t.g = rules.NewRoom()
@@ -317,7 +320,7 @@ func (t *table) handle(i int, c *peer, a action, now time.Time) {
 			return
 		}
 		phase := t.g.View(0).Phase
-		_, err := t.g.Apply(rules.Command{ID: a.ID, Window: a.Window, Seat: i + 1, Choice: a.Choice, Slots: a.Slots, Target: a.Target, At: t.g.Now() + t.elapsed(now)})
+		_, err := t.g.Apply(rules.Command{Skill: a.Skill, ID: a.ID, Window: a.Window, Seat: i + 1, Choice: a.Choice, Slots: a.Slots, Target: a.Target, At: t.g.Now() + t.elapsed(now)})
 		if err != nil {
 			bad()
 			return

@@ -300,7 +300,14 @@ func (g *Game) heal(i int) {
 		g.emit("回复", i, 0, "1")
 	}
 }
-func (g *Game) unequip(i, k int, take int) {
+func (g *Game) unequip(i, k, take int) {
+	if g.s.Field.Camps[i].Gear[k] != 0 && g.hero(i) == "孙尚香" {
+		g.announce(i, 0)
+		g.order(i, 1)
+	}
+	g.moveGear(i, k, take)
+}
+func (g *Game) moveGear(i, k int, take int) {
 	s := &g.s
 	f := s.Field
 	c := &f.Camps[i]
@@ -320,8 +327,12 @@ func (g *Game) unequip(i, k int, take int) {
 	}
 }
 func (g *Game) clearGear(i int) {
+	if g.hero(i) == "孙尚香" && g.s.Field.Camps[i].Gear != [4]int{} {
+		g.announce(i, 0)
+		g.order(i, 1)
+	}
 	for k := range 4 {
-		g.unequip(i, k, 0)
+		g.moveGear(i, k, 0)
 	}
 }
 func (g *Game) clearCamp(i int) {

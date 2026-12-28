@@ -5,7 +5,9 @@ import { mkdirSync } from 'node:fs'
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-const expanded = process.env.Y160 === '1'
+const legends = process.env.H160 === '1'
+const expanded = legends || process.env.Y160 === '1'
+let skills = 0
 const addr = '127.0.0.1:18973',
   url = 'http://' + addr
 assert(
@@ -62,6 +64,18 @@ function listen(page, i) {
       if (data.Seat !== data.Host && (data.Pass || data.Invite))
         errors.push('invite leak')
       if (data.View) {
+        if (
+          legends &&
+          data.View.Prompt?.Peek &&
+          data.View.Seats[i].Avatar !== '诸葛亮'
+        )
+          errors.push('private deck leak')
+        if (
+          legends &&
+          data.View.Phase === '选头像' &&
+          data.View.Seats.some((x, j) => j !== i && x.Avatar)
+        )
+          errors.push('pick leak')
         const v = data.View
         if (expanded) {
           if ((v.Faces?.length ?? 0) !== (v.Hand?.length ?? 0))
@@ -152,7 +166,17 @@ try {
   await host.locator('.mask').waitFor({ state: 'hidden' })
   await shot(host, 'home')
   await host.locator('input').first().fill('长风')
-  if (expanded) await btn(host, 'beacon').click()
+  if (legends) {
+    await btn(host, 'guide').click()
+    await until(
+      async () => (await host.locator('[data-test=entry]').count()) === 10,
+      'codex',
+    )
+    await host.getByPlaceholder('搜索武将、技能或职责').fill('续脉')
+    assert.equal(await host.locator('[data-test=entry]').count(), 1)
+    await btn(host, 'close-guide').click()
+    await btn(host, 'legends').click()
+  } else if (expanded) await btn(host, 'beacon').click()
   await btn(host, 'enter').click()
   await btn(host, 'copy').waitFor()
   const first = seats[0].data
@@ -197,7 +221,11 @@ try {
     'all online',
   )
   assert(!seats[0].data.Invite)
-  assert(seats.every((s) => s.data.Mode === (expanded ? 'Y160' : '')))
+  assert(
+    seats.every(
+      (s) => s.data.Mode === (legends ? 'H160' : expanded ? 'Y160' : ''),
+    ),
+  )
   await shot(host, 'lobby')
   await btn(host, 'ready').click()
   await until(() => seats[0].data.Players[0].Ready, 'ready')
@@ -212,16 +240,34 @@ try {
     new Set(seats.flatMap((s) => s.data.View.Prompt.Choices)).size,
     10,
   )
+  if (legends) {
+    await shot(host, 'draft')
+    await shot(seats[2].page, 'draft-small')
+  }
+  const selectedNames = seats.map(
+    (s, i) => s.data.View.Prompt.Choices[i === 0 ? 0 : (i - 1) % 2],
+  )
   await btn(host, 'choice').first().click()
   await until(() => seats[0].acks === 2, 'duplicate private choice receipt')
   assert(seats.slice(1).every((s) => s.data.View.Seats[0].Avatar === ''))
   await Promise.all(
-    seats.slice(1).map((s) => btn(s.page, 'choice').first().click()),
+    seats.slice(1).map((s, i) =>
+      btn(s.page, 'choice')
+        .nth(i % 2)
+        .click(),
+    ),
   )
   await until(() => seats.every((s) => s.data.View?.Phase === '出牌'), 'dealt')
   console.log(
     '5 isolated cookies, rotated invite, join, ready reset, pick, deal OK',
   )
+  if (legends) {
+    const chosen = seats[0].data.View.Seats.map((x) => x.Avatar)
+    assert.equal(new Set(chosen).size, 5)
+    assert.deepEqual(chosen, selectedNames)
+    assert(chosen.every((x) => x.length > 1))
+    console.log('heroes', chosen)
+  }
   await shot(host, 'table')
   await shot(seats[2].page, 'small')
   await checkAll()
@@ -292,6 +338,10 @@ try {
       assert.equal(actor.data.View.Prompt.Window, w.Window)
       assert.deepEqual(actor.data.View.Hand, v.Hand)
       assert.equal(actor.data.Match, data.Match)
+      assert.deepEqual(
+        actor.data.View.Seats.map((x) => x.Avatar),
+        v.Seats.map((x) => x.Avatar),
+      )
       assert(actor.data.View.Prompt.Remaining <= 8000)
       await until(
         () => actor.data.View.Prompt?.Window !== w.Window,
@@ -306,7 +356,10 @@ try {
     const click = async (sel) => page.locator(sel).click()
     const slot = (n) => click('[data-slot="' + n + '"]')
     const send = () => click('[data-test=confirm]')
-    if (expanded && ['争印', '改令'].includes(v.Phase)) {
+    if (legends && w.Skills?.length) {
+      await click('[data-skill="1"]')
+      skills++
+    } else if (expanded && ['争印', '改令'].includes(v.Phase)) {
       await slot(w.Allowed[0])
       await send()
       if (v.Phase === '争印' && !sealedReload) {
@@ -420,6 +473,7 @@ try {
   )
   assert.deepEqual(errors, [])
   console.log({
+    skills,
     steps,
     result,
     guarded,

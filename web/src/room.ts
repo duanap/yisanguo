@@ -24,6 +24,8 @@ type Seat = {
   Count: number
 }
 type Prompt = {
+  Skills?: { Label: string; Target: number }[]
+  Peek?: Face[]
   Options?: Record<number, number[]>
   Buttons?: string[]
   Window: number

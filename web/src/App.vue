@@ -26,7 +26,39 @@ import {
 import { useRoom } from './room'
 import Landscape from './Landscape.vue'
 const client = useRoom()
-const expanded = ref(false)
+const pack = ref('')
+type Hero = {
+  ID: string
+  Name: string
+  Role: string
+  Skill: string
+  Text: string
+}
+const handbook = ref<Hero[]>([])
+const lookup = (name: string) => handbook.value.find((h) => h.Name === name)
+const book = ref(false),
+  search = ref('')
+const filtered = computed(() =>
+  handbook.value.filter((h) =>
+    [h.Name, h.Role, h.Skill, h.Text].join(' ').includes(search.value.trim()),
+  ),
+)
+const legend = computed(() => s.value?.Mode === 'H160')
+onMounted(async () => {
+  try {
+    const data = await fetch('/api/heroes')
+    handbook.value = await data.json()
+  } catch {
+    client.notify('图鉴加载失败，请刷新')
+  }
+})
+watch(
+  () => s.value?.View?.Prompt?.Window,
+  () => {
+    book.value = false
+  },
+)
+
 const rank = (n: number) =>
   (({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' }) as Record<number, string>)[n] || n
 function field(i: number) {
@@ -87,7 +119,7 @@ const hints: Record<string, string> = {
 const targets = computed(() => {
   const slot = selected.value[0]
   if (!slot) return []
-  if (s.value?.Mode === 'Y160') return p.value?.Options?.[slot] || []
+  if (s.value?.Mode) return p.value?.Options?.[slot] || []
   return v.value?.Phase === '出牌' && v.value.Hand?.[slot - 1] === '进袭'
     ? p.value?.Targets || []
     : []
@@ -171,7 +203,7 @@ async function enter(mode: 'join' | 'create') {
     if (!client.name || client.room) return
   }
   await client.open(mode, {
-    Mode: expanded.value ? 'Y160' : '',
+    Mode: pack.value,
     Code: code.value,
     Pass: pass.value,
     Invite: invite.value,
@@ -204,6 +236,10 @@ async function copy() {
     manualLink.value = true
   }
 }
+function openBook() {
+  search.value = ''
+  book.value = true
+}
 function reload() {
   location.reload()
 }
@@ -225,9 +261,19 @@ onMounted(() => client.open())
     <header>
       <div class="logo"><b>弈</b> 弈三国 <small>YI SAN GUO</small></div>
       <div v-if="s" class="roomno">
-        房间 {{ s.Code }}　·　{{ s.Mode === 'Y160' ? '烽营 160' : 'T40' }}
+        房间 {{ s.Code }}　·　{{
+          legend ? '烽营 · 列传' : s.Mode ? '烽营 160' : 'T40'
+        }}
       </div>
       <span v-else class="pill">五人身份局　/　演练</span>
+      <button
+        v-if="!s || legend"
+        class="guideBtn"
+        data-test="guide"
+        @click="openBook"
+      >
+        武将图鉴
+      </button>
       <button v-if="v" class="ghost" @click="log = !log">
         <ScrollText />战报
       </button>
@@ -251,19 +297,24 @@ onMounted(() => client.open())
             required
         /></label>
         <div v-if="!joining" class="packs">
+          <button type="button" :class="{ picked: !pack }" @click="pack = ''">
+            演练
+          </button>
           <button
             type="button"
-            :class="{ picked: !expanded }"
-            @click="expanded = false"
-          >
-            演练 · 40</button
-          ><button
-            type="button"
             data-test="beacon"
-            :class="{ picked: expanded }"
-            @click="expanded = true"
+            :class="{ picked: pack === 'Y160' }"
+            @click="pack = 'Y160'"
           >
-            烽营 · 160
+            烽营
+          </button>
+          <button
+            type="button"
+            data-test="legends"
+            :class="{ picked: pack === 'H160' }"
+            @click="pack = 'H160'"
+          >
+            列传
           </button>
         </div>
         <div v-if="joining">
@@ -301,9 +352,11 @@ onMounted(() => client.open())
           五人满席开局　·　{{
             joining
               ? '跟随房主牌组'
-              : expanded
-                ? '43 种牌 · 连营与军令'
-                : '40 张训练牌'
+              : pack === 'H160'
+                ? '十将随机分组 · 每人二选一'
+                : pack
+                  ? '43 种牌 · 连营与军令'
+                  : '40 张训练牌'
           }}
         </div>
       </form>
@@ -378,11 +431,18 @@ onMounted(() => client.open())
         全员在线并准备后自动开始 · 等待室剩余 {{ left(s.LobbyMS) }} 秒
       </div>
     </section>
-    <section v-else-if="v.Phase === '选头像'" class="paper overlay">
+    <section
+      v-else-if="v.Phase === '选头像'"
+      class="paper overlay"
+      :class="{ draft: legend }"
+    >
       <div class="eyebrow">身份已分配 · {{ secs }} 秒</div>
       <h2>你的身份 · {{ me.Role }}</h2>
       <b>{{ goals[me.Role] }}</b>
-      <p>主公在 {{ v.Current }} 号席　｜　演练头像无技能</p>
+      <p>
+        主公在 {{ v.Current }} 号席 ·
+        {{ legend ? '选定后不可更改' : '演练头像无技能' }}
+      </p>
       <div class="pick" v-if="p">
         <button
           v-for="(name, i) in p.Choices"
@@ -391,12 +451,20 @@ onMounted(() => client.open())
           :disabled="client.pending"
           @click="client.act({ Choice: i + 1 })"
         >
-          {{ name }}
+          <template v-if="legend"
+            ><b>{{ name }}</b
+            ><em>{{ lookup(name)?.Skill }} · {{ lookup(name)?.Role }}</em
+            ><small>{{ lookup(name)?.Text }}</small></template
+          ><template v-else>{{ name }}</template>
         </button>
       </div>
       <p>
         {{
-          p ? '选择头像，超时默认第一项' : '已选 ' + me.Avatar + '，等待其他人'
+          p
+            ? legend
+              ? '点击武将锁定，超时默认第一位'
+              : '选择头像，超时默认第一项'
+            : '已选 ' + me.Avatar + '，等待其他人'
         }}
       </p>
     </section>
@@ -408,7 +476,7 @@ onMounted(() => client.open())
         <b
           >{{ i + 1 }}　{{ s.Players[i].Name
           }}{{ i === mine ? '（我）' : '' }}</b
-        ><span>{{ x.Role }}</span
+        ><span>{{ legend ? x.Avatar + ' · ' : '' }}{{ x.Role }}</span
         ><span>{{ x.Dead ? '阵亡' : '存活' }}</span>
       </div>
       <button
@@ -419,7 +487,7 @@ onMounted(() => client.open())
         返回大厅
       </button>
     </section>
-    <section v-else class="table" :class="{ beacon: s.Mode === 'Y160' }">
+    <section v-else class="table" :class="{ beacon: !!s.Mode }">
       <div class="felt"></div>
       <button
         v-for="(i, j) in seats"
@@ -437,9 +505,12 @@ onMounted(() => client.open())
         :disabled="!attack || !targets.includes(i + 1)"
         @click="target = i + 1"
       >
-        <span class="portrait">{{ v.Seats[i].Avatar }}</span>
+        <span class="portrait">{{ v.Seats[i].Avatar[0] }}</span>
         <div>
-          <b>{{ i + 1 }} · {{ s.Players[i].Name }}</b>
+          <b
+            >{{ i + 1 }} · {{ legend ? v.Seats[i].Avatar + ' · ' : ''
+            }}{{ s.Players[i].Name }}</b
+          >
           <small
             ><Crown v-if="v.Seats[i].Role === '主公'" />{{
               v.Seats[i].Role || '身份未明'
@@ -461,6 +532,10 @@ onMounted(() => client.open())
           {{ v.Discard }}</small
         >
         <h2>{{ title }}</h2>
+        <div v-if="p?.Peek" class="peek">
+          仅你可见 · 牌顶
+          {{ p.Peek.map((x) => x.Name + x.Suit + rank(x.Rank)).join(' / ') }}
+        </div>
         <div v-if="v.Pool?.length && !p" class="hint">
           {{ v.Pool.map((f) => f.Name + f.Suit + rank(f.Rank)).join(' · ') }}
         </div>
@@ -476,7 +551,22 @@ onMounted(() => client.open())
           {{ s.Events.at(-1)?.Detail }}
         </div>
       </div>
-      <div class="controls" v-if="p" :class="{ choices: p.Buttons?.length }">
+      <div
+        class="controls"
+        v-if="p"
+        :class="{ choices: p.Buttons?.length || p.Skills?.length }"
+      >
+        <button
+          v-for="(skill, index) in p.Skills"
+          :key="'skill' + index"
+          :data-skill="index + 1"
+          :disabled="client.pending"
+          class="skill"
+          @click="client.act({ Skill: index + 1 })"
+        >
+          {{ skill.Target ? lookup(me.Avatar)?.Skill + ' → ' : ''
+          }}{{ skill.Label }}
+        </button>
         <button
           v-for="(choice, i) in p.Buttons"
           :key="i"
@@ -514,9 +604,11 @@ onMounted(() => client.open())
       </div>
       <footer>
         <div class="self">
-          <div class="portrait">{{ me.Avatar }}</div>
+          <div class="portrait">{{ me.Avatar[0] }}</div>
           <div>
-            <b>{{ s.Seat }} · {{ s.Name }}</b
+            <b
+              >{{ s.Seat }} · {{ legend ? me.Avatar + ' · ' : ''
+              }}{{ s.Name }}</b
             ><small
               >{{ me.Role }} ·
               {{ me.Dead ? '阵亡' : '♥ ' + me.HP + '/' + me.Max }}</small
@@ -551,6 +643,9 @@ onMounted(() => client.open())
       <button class="text" @click="log = false"><X />关闭</button>
       <h3>{{ me.Role }} · 对局目标</h3>
       <p>{{ goals[me.Role] }}</p>
+      <p v-if="legend">
+        {{ lookup(me.Avatar)?.Skill }} · {{ lookup(me.Avatar)?.Text }}
+      </p>
       <template v-if="me.Camp"
         ><h3>营地</h3>
         <p>
@@ -582,5 +677,33 @@ onMounted(() => client.open())
       </button>
     </div>
     <div v-if="client.error" class="toast" role="alert">{{ client.error }}</div>
+    <div
+      class="guideShade"
+      v-if="book"
+      @click.self="book = false"
+      @keydown.esc="book = false"
+    >
+      <section class="paper guide" role="dialog" aria-label="武将图鉴">
+        <div class="row">
+          <h2>武将图鉴</h2>
+          <button class="text" @click="book = false" data-test="close-guide">
+            <X />关闭
+          </button>
+        </div>
+        <p>
+          烽营 · 列传 01　｜　五席私选，主公 5 体力，其余 4
+          体力。查阅不暂停计时。
+        </p>
+        <input v-model="search" placeholder="搜索武将、技能或职责" />
+        <div class="entries">
+          <article v-for="h in filtered" :key="h.ID" data-test="entry">
+            <b>{{ h.Name }} · {{ h.Skill }}</b
+            ><small>{{ h.Role }} / {{ h.ID }}</small>
+            <p>{{ h.Text }}</p>
+          </article>
+        </div>
+        <p v-if="!filtered.length">没有匹配的武将</p>
+      </section>
+    </div>
   </main>
 </template>

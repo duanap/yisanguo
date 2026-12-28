@@ -9,7 +9,10 @@ import (
 	"testing"
 )
 
-func TestCampaign(t *testing.T) {
+func TestCampaign(t *testing.T)        { simulateCampaign(t, false) }
+func TestLegendsCampaign(t *testing.T) { simulateCampaign(t, true) }
+func simulateCampaign(t *testing.T, heroes bool) {
+	fired := map[string]int{}
 	runs := 100
 	if os.Getenv("Y160_LONG") == "1" {
 		runs = 1000
@@ -19,6 +22,9 @@ func TestCampaign(t *testing.T) {
 	cards := map[string]int{}
 	for seed := 1; seed <= runs; seed++ {
 		g := build(uint64(seed), nil, true)
+		if heroes {
+			g = legends(uint64(seed), nil)
+		}
 		r := rand.New(rand.NewPCG(uint64(seed), 77))
 		for !g.Finished() {
 			if g.Steps() > 2500 {
@@ -58,6 +64,8 @@ func TestCampaign(t *testing.T) {
 			}
 			c := Command{Seat: seat, ID: fmt.Sprint(g.Steps()), Window: w.Window, At: g.Now() + r.Int64N(min(400, w.Remaining))}
 			switch {
+			case len(w.Skills) > 0 && r.IntN(2) == 0:
+				c.Skill = 1 + r.IntN(len(w.Skills))
 			case phase == Drop:
 				c.Slots = w.Allowed[:w.Required]
 			case len(w.Buttons) > 0 && (len(w.Allowed) == 0 || r.IntN(2) == 0):
@@ -73,6 +81,11 @@ func TestCampaign(t *testing.T) {
 			apply(t, g, c)
 		}
 		results[g.s.Result]++
+		for _, event := range g.Events() {
+			if event.What == "技能" {
+				fired[event.Detail]++
+			}
+		}
 		if seed <= 5 {
 			b := saved(t, g)
 			for i := 0; i <= 5; i++ {
@@ -91,7 +104,10 @@ func TestCampaign(t *testing.T) {
 	if len(cards) != 43 || len(phases) != 10 {
 		t.Fatal(cards, phases)
 	}
-	t.Log(runs, results, phases, len(cards))
+	if heroes && len(fired) != 10 {
+		t.Fatal(fired)
+	}
+	t.Log(runs, results, phases, len(cards), fired)
 }
 
 func TestEquipmentAndElementEffects(t *testing.T) {

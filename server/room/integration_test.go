@@ -148,7 +148,7 @@ func TestPostgresHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"", rules.Beacon} {
+	for _, mode := range []string{"", rules.Beacon, rules.Legends} {
 		if err = store.commit(record{Code: "mode" + mode, Mode: mode, Match: token(), Rev: 1, State: archive}, ""); err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +158,7 @@ func TestPostgresHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reloaded.Close()
-	if !reloaded.rooms["mode"].failed || reloaded.rooms["mode"+rules.Beacon].failed {
+	if !reloaded.rooms["mode"+rules.Legends].failed || !reloaded.rooms["mode"].failed || reloaded.rooms["mode"+rules.Beacon].failed {
 		t.Fatal("archive mode guard")
 	}
 	d := record{Code: "test", Match: token(), Rev: 1}

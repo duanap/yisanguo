@@ -52,6 +52,7 @@ type player struct {
 	Hand         []int // oldest first, never sorted by client preference
 }
 type state struct {
+	Legends                                      *legendState `json:",omitempty"`
 	Field                                        *battlefield `json:",omitempty"`
 	Seats                                        [6]player    // index 0 is not a seat
 	Deck, Discard                                []int
@@ -205,6 +206,9 @@ func (g *Game) deal() {
 func (g *Game) startTurn() {
 	s := &g.s
 	s.Turn++
+	if s.Legends != nil {
+		s.Legends.Used = [6]bool{}
+	}
 	s.Attacked = false
 	s.Budget = 45000
 	g.emit("准备", s.Current, 0, fmt.Sprint(s.Turn))
@@ -227,7 +231,7 @@ func (g *Game) endTurn() {
 		g.finish(Draw, "回合上限")
 		return
 	}
-	s.Current = g.next(s.Current, 1)
+	s.Current = g.nextTurn()
 	g.startTurn()
 }
 func (g *Game) remove(i, id int) {
@@ -282,6 +286,11 @@ func (g *Game) eliminate(source int) bool {
 		g.finish(CourtWin, "敌对身份清除")
 		return false
 	}
+	if l := s.Legends; l != nil && !l.Granted && g.hero(source) == "张辽" && (s.Current == s.Victim || !s.Seats[s.Current].Dead) {
+		l.Granted = true
+		l.Bonus = source
+		g.announce(source, s.Victim)
+	}
 	g.discard(s.Victim, victim.Hand)
 	if s.Field != nil {
 		g.clearCamp(s.Victim)
@@ -307,6 +316,9 @@ func (g *Game) eliminate(source int) bool {
 // A terminal game can still contain a card in resolution.
 func (g *Game) Check() error {
 	s := &g.s
+	if err := g.checkRoster(); err != nil {
+		return err
+	}
 	size := 40
 	if s.Field != nil {
 		size = 160

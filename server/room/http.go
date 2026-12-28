@@ -75,6 +75,10 @@ func (s *Server) Run(ctx context.Context) {
 }
 func (s *Server) Handler(dir string) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/heroes", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(rules.Heroes())
+	})
 	mux.Handle("GET /", http.FileServer(http.Dir(dir)))
 	mux.HandleFunc("POST /api/{op}", s.api)
 	mux.HandleFunc("GET /ws", s.socket)
@@ -82,7 +86,7 @@ func (s *Server) Handler(dir string) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
-		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/ws" {
+		if (strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/heroes") || r.URL.Path == "/ws" {
 			scheme := "http://"
 			if r.TLS != nil {
 				scheme = "https://"
@@ -119,7 +123,7 @@ func session(r *http.Request) string {
 type request struct{ Name, Code, Pass, Invite, Mode string }
 type response struct{ Name, Code, Ticket string }
 
-func validMode(mode string) bool { return mode == "" || mode == rules.Beacon }
+func validMode(mode string) bool { return mode == "" || mode == rules.Beacon || mode == rules.Legends }
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	var req request
