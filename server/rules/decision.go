@@ -10,6 +10,7 @@ import (
 // Slots are 1-based positions in the private hand for this window only.
 // An empty Slots list means end play / pass. Pick uses Choice 1 or 2.
 type Command struct {
+	Skill                        int `json:",omitempty"`
 	ID                           string
 	Window, Seat, Choice, Target int
 	Slots                        []int
@@ -30,7 +31,7 @@ func (g *Game) Apply(c Command) (int, error) {
 	key := fmt.Sprintf("%d/%s", c.Seat, c.ID)
 	if idx, ok := g.receipts[key]; ok {
 		old := g.inputs[idx]
-		if old.At != c.At || old.Window != c.Window || old.Target != c.Target || old.Choice != c.Choice || !slices.Equal(old.Slots, c.Slots) {
+		if old.Skill != c.Skill || old.At != c.At || old.Window != c.Window || old.Target != c.Target || old.Choice != c.Choice || !slices.Equal(old.Slots, c.Slots) {
 			return 0, ErrConflict
 		}
 		return idx + 1, nil
@@ -39,7 +40,7 @@ func (g *Game) Apply(c Command) (int, error) {
 		return 0, ErrStale
 	}
 	if c.Seat == 0 {
-		if c.At <= s.Now || len(c.Slots) > 0 || c.Choice != 0 || c.Target != 0 {
+		if c.Skill != 0 || c.At <= s.Now || len(c.Slots) > 0 || c.Choice != 0 || c.Target != 0 {
 			return 0, ErrInvalid
 		}
 	} else {
@@ -53,6 +54,10 @@ func (g *Game) Apply(c Command) (int, error) {
 	// Work on separate card buffers. Invalid transitions never reach the log.
 	next := *g
 	ns := &next.s
+	if ns.Legends != nil {
+		x := *ns.Legends
+		ns.Legends = &x
+	}
 	if s.Field != nil {
 		ns.Field = s.Field.clone()
 	}
@@ -89,6 +94,9 @@ func (g *Game) valid(c Command) bool {
 	s := &g.s
 	if c.Seat < 1 || c.Seat > 5 {
 		return false
+	}
+	if c.Skill != 0 {
+		return c.Skill > 0 && c.Skill <= len(g.skills(c.Seat)) && c.Choice == 0 && c.Target == 0 && len(c.Slots) == 0
 	}
 	p := s.Seats[c.Seat]
 	if s.Phase == Pick {
@@ -154,9 +162,20 @@ func (g *Game) expire() {
 }
 func (g *Game) act(c Command) {
 	s := &g.s
+	if c.Skill != 0 {
+		g.skill(c)
+		return
+	}
 	p := &s.Seats[c.Seat]
 	if s.Phase == Pick {
 		p.Avatar = p.Choices[c.Choice-1]
+		if s.Legends != nil {
+			for _, h := range roster {
+				if h.Name == p.Avatar {
+					s.Legends.IDs[c.Seat] = h.ID
+				}
+			}
+		}
 		for _, q := range s.Seats[1:] {
 			if q.Avatar == "" {
 				return

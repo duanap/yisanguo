@@ -921,3 +921,141 @@ aside p {
     justify-content: safe center;
   }
 }
+.guideBtn {
+  border: 1px solid #ac9a74;
+  padding: 6px 12px;
+  font-size: 14px;
+}
+header .pill,
+header .roomno {
+  margin-right: auto;
+  margin-left: auto;
+}
+.packs button {
+  padding-inline: 4px;
+}
+.guideShade {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  background: #071f20bb;
+  display: grid;
+  place-items: center;
+}
+.guide {
+  width: min(900px, 95vw);
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+}
+.guide h2,
+.guide p {
+  margin: 0 0 7px;
+}
+.guide input {
+  margin-bottom: 16px;
+}
+.entries {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  overflow: auto;
+  gap: 12px;
+}
+.entries article {
+  padding: 14px;
+  background: #eee9d9;
+  border-radius: 6px;
+}
+.entries small {
+  display: block;
+  color: #844330;
+  margin: 4px 0;
+}
+.entries b,
+.draft .pick b {
+  font:
+    700 22px KaiTi,
+    serif;
+}
+.draft {
+  width: min(690px, 96vw);
+}
+.draft .pick button {
+  align-self: stretch;
+  flex: 1;
+  flex-direction: column;
+  justify-content: start;
+  font: 15px/1.5 sans-serif;
+  padding: 20px;
+}
+.draft .pick small {
+  font-size: 14px;
+  text-align: left;
+  color: #fff6e6;
+}
+.draft em {
+  font-style: normal;
+  color: #ffd390;
+}
+.skill {
+  background: #eed298;
+  color: #392c14;
+  border: 1px solid #ce9e59;
+}
+.peek {
+  color: #ffecac;
+  font-size: 12px;
+}
+@media (max-width: 800px) {
+  .logo small,
+  .pill {
+    display: none;
+  }
+  .guideBtn,
+  .playing header button {
+    font-size: 12px;
+    padding: 5px;
+  }
+  .playing header {
+    gap: 4px;
+  }
+  .playing .logo {
+    letter-spacing: 0;
+  }
+  .roomno {
+    letter-spacing: 0;
+    font-size: 11px;
+  }
+  .skill {
+    font-size: 11px !important;
+    padding: 6px !important;
+  }
+  .entries {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-height: 620px) {
+  .draft .pick button {
+    padding: 9px;
+    font-size: 13px;
+  }
+  .draft .pick small {
+    font-size: 12px;
+  }
+  .draft p {
+    margin: 4px;
+  }
+  .draft h2 {
+    margin: 0;
+    font-size: 18px;
+  }
+  .draft .eyebrow {
+    font-size: 11px;
+  }
+  .guide {
+    max-height: 95dvh;
+  }
+  .guide p {
+    font-size: 12px;
+  }
+}

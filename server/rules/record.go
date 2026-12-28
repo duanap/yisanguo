@@ -15,6 +15,8 @@ type SeatView struct {
 	Dead           bool
 }
 type Prompt struct {
+	Skills    []SkillOption `json:",omitempty"`
+	Peek      []Face        `json:",omitempty"`
 	Options   map[int][]int `json:",omitempty"`
 	Buttons   []string      `json:",omitempty"`
 	Window    int
@@ -90,6 +92,12 @@ func (g *Game) View(seat int) View {
 		}
 		if s.Field != nil {
 			g.campPrompt(&v, w, i)
+			if v.Prompt != nil {
+				w.Skills = g.skills(i)
+				if g.hero(i) == "诸葛亮" && s.Phase == Play && len(w.Skills) > 0 {
+					w.Peek = []Face{face(s.Deck[0]), face(s.Deck[1])}
+				}
+			}
 			continue
 		}
 		if s.Actor != i {
@@ -142,6 +150,9 @@ func (g *Game) Save() ([]byte, error) {
 	if g.s.Field != nil {
 		version = beaconVersion
 	}
+	if g.s.Legends != nil {
+		version = legendVersion
+	}
 	return json.Marshal(archive{g.key, version, g.seed, g.inputs, g.events, g.s})
 }
 
@@ -167,13 +178,18 @@ func rebuild(data []byte, seat int, playback bool) (*Game, []Frame, error) {
 	if err := json.Unmarshal(data, &a); err != nil {
 		return nil, nil, err
 	}
-	if a.Version != Version && a.Version != beaconVersion {
+	if a.Version != Version && a.Version != beaconVersion && a.Version != legendVersion {
 		return nil, nil, errors.New("unsupported archive version")
 	}
 	if a.Key != nil && len(a.Key) != 32 {
 		return nil, nil, ErrInvalid
 	}
-	g := build(a.Seed, a.Key, a.Version == beaconVersion)
+	var g *Game
+	if a.Version == legendVersion {
+		g = legends(a.Seed, a.Key)
+	} else {
+		g = build(a.Seed, a.Key, a.Version == beaconVersion)
+	}
 	var out []Frame
 	cursor := 0
 	capture := func() {

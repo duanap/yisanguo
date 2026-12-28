@@ -119,9 +119,11 @@ func (s *Server) load(ctx context.Context) error {
 			continue
 		}
 		t := &table{d: d, store: postgres{s.db}, base: time.Now()}
-		if len(d.State) > 0 {
+		if !validMode(d.Mode) {
+			t.failed = true
+		} else if len(d.State) > 0 {
 			t.g, err = rules.Restore(d.State)
-			if err != nil || !validMode(d.Mode) || t.g.IsBeacon() != (d.Mode == rules.Beacon) {
+			if err != nil || t.g.Mode() != d.Mode {
 				t.failed = true
 			}
 		} else {

@@ -76,6 +76,7 @@ func (g *Game) campAct(c Command) {
 		}
 		s.Pending = id
 		g.playBeacon(i, c.Target, e)
+		g.resupply(i)
 	case Claim:
 		if id != 0 {
 			g.draw(i, 1)
@@ -98,6 +99,9 @@ func (g *Game) campAct(c Command) {
 			}
 		}
 	case Support, Defend:
+		if s.Phase == Defend && id != 0 {
+			g.resupply(i)
+		}
 		held := e == guard
 		if c.Choice == 1 {
 			held = red(g.judge(i))
@@ -106,16 +110,7 @@ func (g *Game) campAct(c Command) {
 			}
 		}
 		if held {
-			if w.Pierced {
-				f.Ignore[w.To]--
-			}
-			if f.has(w.From, drum) {
-				g.order(w.From, 2)
-			}
-			if f.has(w.From, hammer) {
-				g.order(w.To, -2)
-			}
-			g.emit("挡下", i, w.To, g.name(s.Pending))
+			g.block(i, w)
 		} else if s.Phase == Support {
 			g.wait(Defend, w.To, 10000)
 			return
@@ -210,6 +205,11 @@ func (g *Game) playBeacon(i, j int, e effect) {
 	}
 	switch e {
 	case assault, ember, storm:
+		if g.hero(i) == "张辽" && !s.Legends.Used[i] {
+			s.Legends.Used[i] = true
+			g.announce(i, j)
+			g.order(j, -1)
+		}
 		s.Attacked = true
 		g.strike(i, j, e)
 	case medic:
@@ -319,6 +319,13 @@ func (g *Game) run() {
 		switch w.Op {
 		case "reveal":
 			g.reveal(i, j)
+		case "resupply":
+			if len(s.Seats[j].Hand) == 0 && !s.Legends.Used[j] {
+				s.Legends.Used[j] = true
+				g.announce(j, 0)
+				g.order(j, 1)
+				g.draw(j, 1)
+			}
 		case "refill":
 			g.draw(j, 2+f.DrawBonus)
 		case "bonus":
@@ -355,7 +362,12 @@ func (g *Game) run() {
 			card := b.Delayed[n-1]
 			r := face(f.Ruling)
 			g.emit("判定", j, 0, fmt.Sprint(r.Name, r.Suit, r.Rank))
-			s.Discard = append(s.Discard, f.Ruling)
+			if g.hero(j) == "诸葛亮" && catalog[f.Ruling] == medic {
+				g.announce(j, 0)
+				s.Seats[j].Hand = append(s.Seats[j].Hand, f.Ruling)
+			} else {
+				s.Discard = append(s.Discard, f.Ruling)
+			}
 			f.Ruling = 0
 			b.Delayed = b.Delayed[:n-1]
 			s.Discard = append(s.Discard, card)
@@ -454,6 +466,11 @@ func (g *Game) damage(w step) bool {
 			g.order(j, -1)
 		}
 	}
+	if g.hero(j) == "徐晃" && w.N >= 2 && !s.Legends.Used[j] {
+		w.N--
+		s.Legends.Used[j] = true
+		g.announce(j, 0)
+	}
 	if w.N == 0 {
 		g.emit("免伤", j, 0, w.Element)
 		return false
@@ -500,7 +517,15 @@ func (g *Game) damage(w step) bool {
 			g.unequip(i, 0, j)
 		}
 	}
+	if s.Seats[j].HP <= 0 && g.hero(j) == "徐晃" && b.Orders >= 2 {
+		g.order(j, -2)
+		g.announce(j, 0)
+		g.heal(j)
+	}
 	if s.Seats[j].HP <= 0 {
+		if s.Legends != nil {
+			s.Legends.Saved = false
+		}
 		f.Waiting = w
 		s.Victim = j
 		s.Asked = 0
@@ -512,4 +537,10 @@ func (g *Game) damage(w step) bool {
 		return true
 	}
 	return false
+}
+
+func (g *Game) resupply(i int) {
+	if g.hero(i) == "陆逊" && len(g.s.Seats[i].Hand) == 0 && !g.s.Legends.Used[i] {
+		g.s.Field.Queue = append(g.s.Field.Queue, step{Op: "resupply", To: i})
+	}
 }
